@@ -33,6 +33,8 @@
     doc.setProperties({title:'Bill of Lading ' + f.id, author:'Fisher Transport LLC dba Toymover'});
     doc.setLineWidth(0.6); doc.setDrawColor(51); doc.setTextColor(17);
     function title() {
+      var L = root.TOYMOVERS_BOL_LOGO; // local embedded logo (bol-logo.js), header left
+      if (L && L.data) { try { var lh = 56, lw = lh * L.w / L.h; doc.addImage(L.data, 'JPEG', left, 18, lw, lh); } catch (e) {} }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(20); doc.text('BILL OF LADING', 306, 44, {align:'center'});
       doc.setFontSize(10); doc.text('Fisher Transport LLC dba Toymover',306,61,{align:'center'});
       doc.setFont('helvetica','normal'); doc.text('Coppell, TX | toymover@gmail.com',306,75,{align:'center'});

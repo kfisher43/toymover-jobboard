@@ -1,4 +1,4 @@
-var APP_VERSION = '1.19 (Nov 5, 2026)';
+var APP_VERSION = '1.20 (Nov 13, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
