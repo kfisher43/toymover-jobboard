@@ -1,4 +1,4 @@
-var APP_VERSION = '1.20 (Nov 13, 2026)';
+var APP_VERSION = '1.22 (Nov 22, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
@@ -31,7 +31,9 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
   function toast(msg, ms) { var t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, ms || 2600); }
   function errMsg(e) { return (e && (e.message || e.error_description || e.msg)) || String(e); }
   function stageLabel(st) { return { picked_up: 'Picked up', in_transit: 'In transit', delivered: 'Delivered', paid: 'Paid' }[st] || ''; }
-  var PAY_METHODS = ['Zelle', 'Cash', 'Venmo', 'Check', 'PayPal', 'Invoice', 'Credit Card']; // must match jobs_payment_method_check; method only, never an amount
+  var PAY_METHODS = ['Zelle', 'Cash', 'Venmo', 'Check', 'PayPal', 'Invoice', 'Credit Card', 'ACH', 'Apple Pay', 'Wire Transfer']; // must match jobs_payment_method_check; method only, never an amount
+  // Expected payment method, its own bold line under the pay line. Method name only, never an amount.
+  function payMethodLine(job) { return '<div><b>Method of payment: ' + (job.payment_method ? esc(job.payment_method) : 'not set') + '</b></div>'; }
   function badge(job) {
     var cls = job.status === 'In-Transit' ? 'transit' : (job.status === 'Delivered' || job.status === 'Paid') ? 'done' : '';
     var extra = job.stage && job.status !== 'Delivered' && job.status !== 'Paid' ? ' · ' + stageLabel(job.stage) : '';
@@ -278,6 +280,11 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
       (j.auction_lot ? '<div>Lot / Stock #: <b>' + esc(j.auction_lot) + '</b></div>' : '') +
       (j.pickup_pin ? '<div>Pickup PIN: <b style="font-size:1.25em;letter-spacing:.08em">' + esc(j.pickup_pin) + '</b></div>' : '') + '</div>';
   }
+  // Job notes for the assigned driver. driver_notes comes from my_jobs / my_jobs_for_week with dollar amounts already removed server-side; raw notes are never sent to drivers.
+  function notesHtml(j) {
+    if (!j || !j.driver_notes || !String(j.driver_notes).trim()) return '';
+    return '<div class="stop"><div class="lbl">Notes</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(j.driver_notes) + '</div></div>';
+  }
   R.jobs = async function () {
     view.dataset.job = '';
     view.innerHTML = '<h1>My jobs</h1><p class="muted center">Loading…</p>';
@@ -349,10 +356,10 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var other = photos.filter(function (p) { return p.stage === 'other' || p.stage === 'issue'; });
     var h = '<p><a href="#/jobs">← My jobs</a></p><div class="card"><div class="row"><span class="jid">' + esc(job.id) + '</span>' + badge(job) + '</div>' +
       '<div class="item">' + esc(job.item_type || 'Item not described') + '</div>' + (job.item_category ? '<div class="muted">' + esc(job.item_category) + '</div>' : '') +
-      (job.driver_pay != null ? '<div class="pay">Your pay ' + money(job.driver_pay) + '</div>' : '') +
+      (job.driver_pay != null ? '<div class="pay">Your pay ' + money(job.driver_pay) + '</div>' : '') + payMethodLine(job) +
       (job.week_start ? '<div class="muted">Week of ' + esc(fmtDate(job.week_start)) + '</div>' : '') +
       stopHtml('Pickup', job.pickup_name, job.pickup_address, job.pickup_phone) + auctionHtml(job) +
-      stopHtml('Delivery', job.delivery_customer, job.delivery_address, job.delivery_phone) +
+      stopHtml('Delivery', job.delivery_customer, job.delivery_address, job.delivery_phone) + notesHtml(job) +
       (job.contact_name || job.contact_phone ? '<div class="stop"><div class="lbl">Customer contact</div><div class="nm">' + esc(job.contact_name || '') + '</div><div class="links">' + callBtns(job.contact_phone) + '</div></div>' : '') +
       '<div class="links">' + bolLink(job.id) + '<button class="btn" id="regenerate-bol">Regenerate BOL</button></div><p class="muted">Creates a fresh unsigned PDF on this device; does not replace signed BOLs.</p>' + staticPhotoHtml(job.id) + '</div>';
     var canPick = !done && !hasPick, canTransit = !done && hasPick, canDeliver = !done && hasPick; // photos are recommended, never required
@@ -799,7 +806,7 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var drvOpts = ['Available'].concat(S.drivers.map(function (x) { return x.id; }).filter(function (x) { return x !== 'Available'; }));
     var h = '<p><a href="#/team/jobs">← Team jobs</a></p><div class="card"><div class="row"><span class="jid">' + esc(job.id) + '</span>' + badge(job) + '</div>' +
       '<div class="item">' + esc(job.item_type || '') + '</div><div>Driver: <b>' + esc(job.driver_name || job.driver_id || 'Unassigned') + '</b></div>' +
-      (job.driver_pay != null ? '<div class="pay">Driver pay ' + money(job.driver_pay) + '</div>' : '') +
+      (job.driver_pay != null ? '<div class="pay">Driver pay ' + money(job.driver_pay) + '</div>' : '') + payMethodLine(job) +
       (owner ? '<div>Price ' + money(job.price) + ' · Broker ' + money(job.broker) + '</div>' : '') +
       stopHtml('Pickup', job.pickup_name, job.pickup_address, job.pickup_phone) + auctionHtml(job) + stopHtml('Delivery', job.delivery_customer, job.delivery_address, job.delivery_phone) +
       (job.contact_name || job.contact_phone ? '<div class="stop"><div class="lbl">Contact</div><div class="nm">' + esc(job.contact_name || '') + '</div><div class="links">' + callBtns(job.contact_phone) + '</div></div>' : '') +

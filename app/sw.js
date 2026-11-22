@@ -1,6 +1,6 @@
 // Toymover driver app: caches the app shell only. API calls (Supabase) are never cached.
-const CACHE = 'toymover-app-v21';
-const SHELL = ['./', './index.html', './app.js', './app.js?v=20', './style.css?v=17', './jspdf.umd.min.js', './bol.js', './bol.js?v=20', './bol-logo.js', './bol-logo.js?v=20', './style.css', './supabase.js', './manifest.webmanifest', './pdf-lib.min.js', './leaflet.js', './leaflet.css',
+const CACHE = 'toymover-app-v23';
+const SHELL = ['./', './index.html', './app.js', './app.js?v=22', './style.css?v=17', './jspdf.umd.min.js', './bol.js', './bol.js?v=22', './bol-logo.js', './bol-logo.js?v=20', './style.css', './supabase.js', './manifest.webmanifest', './pdf-lib.min.js', './leaflet.js', './leaflet.css',
   './logo.png', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './icon-maskable-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
