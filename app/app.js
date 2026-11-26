@@ -1,4 +1,4 @@
-var APP_VERSION = '1.24 (Nov 26, 2026)';
+var APP_VERSION = '1.25 (Nov 26, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
@@ -143,11 +143,20 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
       return paths.length ? await signed('item-photos', paths) : [];
     } catch (e) { return []; }
   }
-  function itemPhotoHtml(urls, canAdd, jobId) {
+  function itemPhotoHtml(urls) {
     urls = (urls || []).filter(Boolean);
-    if (!urls.length && !canAdd) return ''; // hidden when the job has no item photo
-    return '<div class="stop"><div class="lbl">Item photo</div>' + (urls.length ? thumbs(urls) : '<div class="muted">No item photo yet.</div>') +
-      (canAdd ? '<div class="links"><label class="btn">Add item photo<input type="file" accept="image/*" hidden multiple data-itemphoto="' + esc(jobId) + '"></label><label class="btn">Camera<input type="file" accept="image/*" capture="environment" hidden data-itemphoto="' + esc(jobId) + '"></label></div>' : '') + '</div>';
+    if (!urls.length) return ''; // only render when a photo exists; no empty placeholder
+    return '<div class="stop"><div class="lbl">Item photo</div>' + thumbs(urls) + '</div>';
+  }
+  function itemPhotoAddHtml(jobId) {
+    return '<div class="links"><label class="btn">Add item photo<input type="file" accept="image/*" hidden multiple data-itemphoto="' + esc(jobId) + '"></label><label class="btn">Camera<input type="file" accept="image/*" capture="environment" hidden data-itemphoto="' + esc(jobId) + '"></label></div>';
+  }
+  async function itemPhotoMap(ids) {
+    var out = {};
+    await Promise.all((ids || []).map(function (id) {
+      return itemPhotoUrls(id).then(function (urls) { out[id] = urls; });
+    }));
+    return out;
   }
   async function loadStatic() {
     if (!S.bols) { try { S.bols = await (await fetch(BASE + 'bols/index.json', { cache: 'no-cache' })).json(); } catch (e) { S.bols = []; } }
@@ -313,13 +322,14 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var pick = (weeks.length || wk) ? weekSelectHtml(weeks, wk) : '';
     function bindPick() { var el = document.getElementById('wkpick'); if (el) el.onchange = function () { MJ.week = this.value; R.jobs(); }; }
     if (!jobs.length) { view.innerHTML = '<h1>My jobs</h1>' + pick + (wk ? '<div class="card center muted">No jobs this week.</div>' : '<div class="card center muted">No jobs assigned for this week or upcoming weeks.</div>'); bindPick(); return; }
-    var groups = {}, order = [];
+    var groups = {}, order = [], itemBy = await itemPhotoMap(jobs.map(function (j) { return j.id; }));
     jobs.forEach(function (j) { var k = j.week_start || 'none'; if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(j); });
     var html = '<h1>My jobs</h1>' + pick;
     order.forEach(function (k) {
       html += '<h2>' + esc(weekLabel(k === 'none' ? null : k)) + '</h2>';
       groups[k].forEach(function (j) {
         html += '<div class="card"><a class="row" href="#/job/' + esc(j.id) + '" style="text-decoration:none;color:inherit"><span class="jid">' + esc(j.id) + '</span>' + badge(j) + '</a>' +
+          itemPhotoHtml(itemBy[j.id]) +
           '<div class="item">' + esc(j.item_type || 'Item not described') + '</div>' +
           '<div class="muted">' + esc(j.pickup_address || j.pickup_name || '?') + ' → ' + esc(j.delivery_address || j.delivery_customer || '?') + '</div>' +
           (j.auction_lot || j.pickup_pin ? '<div class="muted">' + (j.auction_lot ? 'Lot ' + esc(j.auction_lot) : '') + (j.auction_lot && j.pickup_pin ? ' · ' : '') + (j.pickup_pin ? 'PIN <b>' + esc(j.pickup_pin) + '</b>' : '') + '</div>' : '') +
@@ -373,14 +383,14 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var pp = photoSection(job, 'pickup', photos, urlMap, false), dp = photoSection(job, 'delivery', photos, urlMap, false); // photos can be added any time
     var other = photos.filter(function (p) { return p.stage === 'other' || p.stage === 'issue'; });
     var h = '<p><a href="#/jobs">← My jobs</a></p><div class="card"><div class="row"><span class="jid">' + esc(job.id) + '</span>' + badge(job) + '</div>' +
+      itemPhotoHtml(itemUrls) +
       '<div class="item">' + esc(job.item_type || 'Item not described') + '</div>' + (job.item_category ? '<div class="muted">' + esc(job.item_category) + '</div>' : '') +
-      itemPhotoHtml(itemUrls, !!(S.profile && S.profile.is_supervisor), job.id) +
       (job.driver_pay != null ? '<div class="pay">Your pay ' + money(job.driver_pay) + '</div>' : '') + payMethodLine(job) +
       (job.week_start ? '<div class="muted">Week of ' + esc(fmtDate(job.week_start)) + '</div>' : '') +
       stopHtml('Pickup', job.pickup_name, job.pickup_address, job.pickup_phone) + auctionHtml(job) +
       stopHtml('Delivery', job.delivery_customer, job.delivery_address, job.delivery_phone) + notesHtml(job) +
       (job.contact_name || job.contact_phone ? '<div class="stop"><div class="lbl">Customer contact</div><div class="nm">' + esc(job.contact_name || '') + '</div><div class="links">' + callBtns(job.contact_phone) + '</div></div>' : '') +
-      '<div class="links">' + bolLink(job.id) + '<button class="btn" id="regenerate-bol">Regenerate BOL</button></div><p class="muted">Creates a fresh unsigned PDF on this device; does not replace signed BOLs.</p>' + staticPhotoHtml(job.id) + '</div>';
+      '<div class="links">' + bolLink(job.id) + '<button class="btn" id="regenerate-bol">Regenerate BOL</button></div>' + (S.profile && S.profile.is_supervisor ? itemPhotoAddHtml(job.id) : '') + '<p class="muted">Creates a fresh unsigned PDF on this device; does not replace signed BOLs.</p>' + staticPhotoHtml(job.id) + '</div>';
     var canPick = !done && !hasPick, canTransit = !done && hasPick, canDeliver = !done && hasPick; // photos are recommended, never required
     // Buttons are never greyed out: a button that is not ready yet looks outlined and tells the driver what is missing when tapped.
     function stBtn(stage, text, ok, why) { return '<button class="btn ' + (ok ? 'primary' : 'soft') + '" data-stage="' + stage + '"' + (ok ? '' : ' data-block="' + esc(why) + '"') + '>' + text + '</button>'; }
@@ -785,10 +795,11 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var f = T.driver ? jobs.filter(function (j) { return (j.driver_id || 'Unassigned') === T.driver; }) : jobs;
     var html = nav + '<label>Driver</label><select id="tf"><option value="">All drivers</option>' + Object.keys(drv).sort().map(function (d) { return '<option' + (d === T.driver ? ' selected' : '') + '>' + esc(d) + '</option>'; }).join('') + '</select>' +
       weekSelectHtml(weeks, wk);
-    var last = null;
+    var itemBy = await itemPhotoMap(f.map(function (j) { return j.id; })), last = null;
     f.forEach(function (j) {
       if (j.week_start !== last) { last = j.week_start; html += '<h2>' + esc(weekLabel(j.week_start)) + '</h2>'; }
       html += '<a class="card" style="display:block;text-decoration:none;color:inherit" href="#/team/job/' + esc(j.id) + '"><div class="row"><span class="jid">' + esc(j.id) + ' · ' + esc(j.driver_id || 'Unassigned') + '</span>' + badge(j) + '</div>' +
+        itemPhotoHtml(itemBy[j.id]) +
         '<div class="item">' + esc(j.item_type || 'Item not described') + '</div><div class="muted">' + esc(j.pickup_address || j.pickup_name || '?') + ' → ' + esc(j.delivery_address || j.delivery_customer || '?') + '</div>' +
         '<div>' + (j.driver_pay != null ? '<span class="pay">Driver pay ' + money(j.driver_pay) + '</span>' : '') + (owner && j.price != null ? ' · Price ' + money(j.price) : '') + (j.open_issues ? ' · 🚩 ' + j.open_issues + ' open issue(s)' : '') + '</div></a>';
     });
@@ -840,13 +851,13 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var owner = S.profile.is_owner;
     var drvOpts = ['Available'].concat(S.drivers.map(function (x) { return x.id; }).filter(function (x) { return x !== 'Available'; }));
     var h = '<p><a href="#/team/jobs">← Team jobs</a></p><div class="card"><div class="row"><span class="jid">' + esc(job.id) + '</span>' + badge(job) + '</div>' +
+      itemPhotoHtml(itemUrls) +
       '<div class="item">' + esc(job.item_type || '') + '</div><div>Driver: <b>' + esc(job.driver_name || job.driver_id || 'Unassigned') + '</b></div>' +
-      itemPhotoHtml(itemUrls, true, job.id) +
       (job.driver_pay != null ? '<div class="pay">Driver pay ' + money(job.driver_pay) + '</div>' : '') + payMethodLine(job) +
       (owner ? '<div>Price ' + money(job.price) + ' · Broker ' + money(job.broker) + '</div>' : '') +
       stopHtml('Pickup', job.pickup_name, job.pickup_address, job.pickup_phone) + auctionHtml(job) + stopHtml('Delivery', job.delivery_customer, job.delivery_address, job.delivery_phone) +
       (job.contact_name || job.contact_phone ? '<div class="stop"><div class="lbl">Contact</div><div class="nm">' + esc(job.contact_name || '') + '</div><div class="links">' + callBtns(job.contact_phone) + '</div></div>' : '') +
-      (owner && job.notes ? '<div class="stop"><div class="lbl">Notes (owner only)</div><div>' + esc(job.notes) + '</div></div>' : '') + '<div class="links">' + bolLink(job.id) + '<button class="btn" id="regenerate-bol">Regenerate BOL</button></div><p class="muted">Creates a fresh unsigned PDF on this device; does not replace signed BOLs.</p></div>';
+      (owner && job.notes ? '<div class="stop"><div class="lbl">Notes (owner only)</div><div>' + esc(job.notes) + '</div></div>' : '') + '<div class="links">' + bolLink(job.id) + '<button class="btn" id="regenerate-bol">Regenerate BOL</button></div>' + itemPhotoAddHtml(job.id) + '<p class="muted">Creates a fresh unsigned PDF on this device; does not replace signed BOLs.</p></div>';
     h += '<div class="card"><b>Supervisor actions</b><label>Reassign driver</label><select id="rd">' + drvOpts.map(function (x) { return '<option' + (x === job.driver_id ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select><p><button class="btn block" id="rdb">Reassign</button></p>' +
       '</div>' + supStatusCard(job);
     var ev = events.filter(function (e) { return e.lat != null; });
