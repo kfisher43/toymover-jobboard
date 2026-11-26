@@ -1,4 +1,4 @@
-var APP_VERSION = '1.22 (Nov 22, 2026)';
+var APP_VERSION = '1.24 (Nov 26, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
@@ -31,7 +31,7 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
   function toast(msg, ms) { var t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, ms || 2600); }
   function errMsg(e) { return (e && (e.message || e.error_description || e.msg)) || String(e); }
   function stageLabel(st) { return { picked_up: 'Picked up', in_transit: 'In transit', delivered: 'Delivered', paid: 'Paid' }[st] || ''; }
-  var PAY_METHODS = ['Zelle', 'Cash', 'Venmo', 'Check', 'PayPal', 'Invoice', 'Credit Card', 'ACH', 'Apple Pay', 'Wire Transfer']; // must match jobs_payment_method_check; method only, never an amount
+  var PAY_METHODS = ['Zelle', 'Cash', 'Venmo', 'Check', 'PayPal', 'Invoice', 'Credit Card', 'ACH', 'Apple Pay', 'Wire Transfer', 'uShip', 'Comdata']; // must match jobs_payment_method_check; method only, never an amount
   // Expected payment method, its own bold line under the pay line. Method name only, never an amount.
   function payMethodLine(job) { return '<div><b>Method of payment: ' + (job.payment_method ? esc(job.payment_method) : 'not set') + '</b></div>'; }
   function badge(job) {
@@ -130,6 +130,24 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     urls = (urls || []).filter(Boolean);
     if (!urls.length) return '';
     return '<div class="thumbs">' + urls.map(function (u) { return '<img loading="lazy" src="' + esc(u) + '" data-full="' + esc(u) + '" alt="photo">'; }).join('') + '</div>';
+  }
+  // Listing / item photos (item-photos bucket, path <jobId>/<file>). Distinct from driver condition photos.
+  async function listItemPhotos(jobId) {
+    var r = await sb.storage.from('item-photos').list(jobId, { limit: 80, sortBy: { column: 'name', order: 'asc' } });
+    if (r.error) throw r.error;
+    return (r.data || []).filter(function (o) { return o.name && o.id && !/\/$/.test(o.name); }).map(function (o) { return jobId + '/' + o.name; });
+  }
+  async function itemPhotoUrls(jobId) {
+    try {
+      var paths = await listItemPhotos(jobId);
+      return paths.length ? await signed('item-photos', paths) : [];
+    } catch (e) { return []; }
+  }
+  function itemPhotoHtml(urls, canAdd, jobId) {
+    urls = (urls || []).filter(Boolean);
+    if (!urls.length && !canAdd) return ''; // hidden when the job has no item photo
+    return '<div class="stop"><div class="lbl">Item photo</div>' + (urls.length ? thumbs(urls) : '<div class="muted">No item photo yet.</div>') +
+      (canAdd ? '<div class="links"><label class="btn">Add item photo<input type="file" accept="image/*" hidden multiple data-itemphoto="' + esc(jobId) + '"></label><label class="btn">Camera<input type="file" accept="image/*" capture="environment" hidden data-itemphoto="' + esc(jobId) + '"></label></div>' : '') + '</div>';
   }
   async function loadStatic() {
     if (!S.bols) { try { S.bols = await (await fetch(BASE + 'bols/index.json', { cache: 'no-cache' })).json(); } catch (e) { S.bols = []; } }
@@ -345,8 +363,8 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     if (!job && MJ.week) { var wj = await sb.rpc('my_jobs_for_week', { p_week: MJ.week }); job = (wj.data || []).filter(function (j) { return j.id === id; })[0]; } // opened from a past week in the week picker
     if (!job) { view.innerHTML = '<div class="msg warn">Job not found in your list.</div><a class="btn" href="#/jobs">Back</a>'; return; }
     var y0 = window.scrollY;
-    var results = await Promise.all([listPhotos(id), sb.from('job_events').select('*').eq('job_id', id).order('created_at'), sb.from('job_bols').select('*').eq('job_id', id).order('created_at'), sb.from('issues').select('id,issue_type,status,description,created_at').eq('job_id', id).order('created_at', { ascending: false })]);
-    var photos = results[0], events = results[1].data || [], bolsRows = results[2].data || [], issues = results[3].data || [];
+    var results = await Promise.all([listPhotos(id), sb.from('job_events').select('*').eq('job_id', id).order('created_at'), sb.from('job_bols').select('*').eq('job_id', id).order('created_at'), sb.from('issues').select('id,issue_type,status,description,created_at').eq('job_id', id).order('created_at', { ascending: false }), itemPhotoUrls(id)]);
+    var photos = results[0], events = results[1].data || [], bolsRows = results[2].data || [], issues = results[3].data || [], itemUrls = results[4] || [];
     var urls = await signed('job-photos', photos.map(function (p) { return p.path; }));
     var urlMap = {}; photos.forEach(function (p, i) { urlMap[p.path] = urls[i]; });
     var bolUrls = bolsRows.length ? await signed('signed-bols', bolsRows.map(function (b) { return b.pdf_path; })) : [];
@@ -356,6 +374,7 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     var other = photos.filter(function (p) { return p.stage === 'other' || p.stage === 'issue'; });
     var h = '<p><a href="#/jobs">← My jobs</a></p><div class="card"><div class="row"><span class="jid">' + esc(job.id) + '</span>' + badge(job) + '</div>' +
       '<div class="item">' + esc(job.item_type || 'Item not described') + '</div>' + (job.item_category ? '<div class="muted">' + esc(job.item_category) + '</div>' : '') +
+      itemPhotoHtml(itemUrls, !!(S.profile && S.profile.is_supervisor), job.id) +
       (job.driver_pay != null ? '<div class="pay">Your pay ' + money(job.driver_pay) + '</div>' : '') + payMethodLine(job) +
       (job.week_start ? '<div class="muted">Week of ' + esc(fmtDate(job.week_start)) + '</div>' : '') +
       stopHtml('Pickup', job.pickup_name, job.pickup_address, job.pickup_phone) + auctionHtml(job) +
@@ -402,6 +421,22 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     if (inp.matches && inp.matches('input[type=radio][name^="dmg-"]')) {
       sessionStorage.setItem(damageKey(view.dataset.job, inp.name.slice(4)), inp.value); return R.job([view.dataset.job]);
     }
+    if (inp.matches && inp.matches('input[type=file][data-itemphoto]')) {
+      if (!S.profile || !S.profile.is_supervisor) { toast('Only a supervisor can add an item photo.', 5000); return; }
+      var jobId = inp.dataset.itemphoto, files = Array.prototype.slice.call(inp.files || []);
+      if (!files.length) return;
+      toast('Uploading…', 20000);
+      try {
+        for (var i = 0; i < files.length; i++) {
+          var blob = await resizeImage(files[i]);
+          var ext = blob.type === 'image/png' ? '.png' : (blob.type === 'image/webp' ? '.webp' : '.jpg');
+          await upload('item-photos', jobId + '/' + Date.now() + '-' + i + ext, blob, blob.type);
+        }
+        toast('Item photo saved');
+        if ((location.hash || '').indexOf('#/team/job/') === 0) await teamJob(jobId); else await R.job([jobId]);
+      } catch (err) { toast('Upload failed: ' + errMsg(err), 5000); }
+      return;
+    }
     if (inp.matches && inp.matches('input[type=file][data-up]') && view.dataset.job) {
       var spec = inp.dataset.up.split(':'), jobId = view.dataset.job, files = Array.prototype.slice.call(inp.files || []);
       if (!files.length) return;
@@ -415,7 +450,7 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
       } catch (err) { toast('Upload failed: ' + errMsg(err), 5000); }
     }
   });
-  // Mark Paid: method picker (Zelle, Cash, Venmo, Check, PayPal, Invoice, Credit Card). Calls driver_mark_job_paid; server allows it only for the assigned driver and only once Delivered.
+  // Mark Paid: method picker (PAY_METHODS: Zelle, Cash, Venmo, Check, PayPal, Invoice, Credit Card, ACH, Apple Pay, Wire Transfer, uShip, Comdata). Calls driver_mark_job_paid; server allows it only for the assigned driver and only once Delivered.
   function openPayPicker(jobId, trigger) {
     var old = document.getElementById('paypick'); if (old) old.remove();
     var ov = document.createElement('div'); ov.id = 'paypick';
@@ -799,13 +834,14 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     if (!job) { view.innerHTML = '<div class="msg warn">Job not found.</div><a class="btn" href="#/team/jobs">Back</a>'; return; }
     await loadStatic();
     if (!S.drivers) { var d = await sb.rpc('sup_drivers'); S.drivers = d.data || []; }
-    var res = await Promise.all([listPhotos(id), sb.from('job_events').select('*').eq('job_id', id).order('created_at'), sb.from('job_bols').select('*').eq('job_id', id).order('created_at'), sb.from('issues').select('*').eq('job_id', id).order('created_at', { ascending: false })]);
-    var photos = res[0], events = res[1].data || [], bols = res[2].data || [], issues = res[3].data || [];
+    var res = await Promise.all([listPhotos(id), sb.from('job_events').select('*').eq('job_id', id).order('created_at'), sb.from('job_bols').select('*').eq('job_id', id).order('created_at'), sb.from('issues').select('*').eq('job_id', id).order('created_at', { ascending: false }), itemPhotoUrls(id)]);
+    var photos = res[0], events = res[1].data || [], bols = res[2].data || [], issues = res[3].data || [], itemUrls = res[4] || [];
     var urls = await signed('job-photos', photos.map(function (p) { return p.path; })), bu = bols.length ? await signed('signed-bols', bols.map(function (b) { return b.pdf_path; })) : [];
     var owner = S.profile.is_owner;
     var drvOpts = ['Available'].concat(S.drivers.map(function (x) { return x.id; }).filter(function (x) { return x !== 'Available'; }));
     var h = '<p><a href="#/team/jobs">← Team jobs</a></p><div class="card"><div class="row"><span class="jid">' + esc(job.id) + '</span>' + badge(job) + '</div>' +
       '<div class="item">' + esc(job.item_type || '') + '</div><div>Driver: <b>' + esc(job.driver_name || job.driver_id || 'Unassigned') + '</b></div>' +
+      itemPhotoHtml(itemUrls, true, job.id) +
       (job.driver_pay != null ? '<div class="pay">Driver pay ' + money(job.driver_pay) + '</div>' : '') + payMethodLine(job) +
       (owner ? '<div>Price ' + money(job.price) + ' · Broker ' + money(job.broker) + '</div>' : '') +
       stopHtml('Pickup', job.pickup_name, job.pickup_address, job.pickup_phone) + auctionHtml(job) + stopHtml('Delivery', job.delivery_customer, job.delivery_address, job.delivery_phone) +
