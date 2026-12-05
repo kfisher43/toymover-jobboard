@@ -1,4 +1,4 @@
-var APP_VERSION = '1.25 (Nov 26, 2026)';
+var APP_VERSION = '1.26 (Dec 5, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
@@ -927,5 +927,6 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtl && !reloaded) { reloaded = true; location.reload(); } });
   }
   document.getElementById('logout').addEventListener('click', signOut);
+  window.TM = { sb: sb, R: R, esc: esc, errMsg: errMsg }; // small hook for findcustomer.js (Find Customer)
   handleAuthUrl().then(function (handled) { if (!handled) start(); }, function () { start(); });
 })();
