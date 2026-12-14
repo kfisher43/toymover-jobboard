@@ -1,4 +1,4 @@
-var APP_VERSION = '1.27 (Dec 14, 2026)';
+var APP_VERSION = '1.28 (Dec 14, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
@@ -370,7 +370,7 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     if (first) view.innerHTML = '<p class="muted center">Loading job…</p>';
     var jobs = await loadJobs(true); await loadStatic();
     var job = jobs.filter(function (j) { return j.id === id; })[0];
-    if (!job && MJ.week) { var wj = await sb.rpc('my_jobs_for_week', { p_week: MJ.week }); job = (wj.data || []).filter(function (j) { return j.id === id; })[0]; } // opened from a past week in the week picker
+    if (!job) job = await findMyJob(id); // earlier weeks: opened from the week picker, or by direct link with no week picked
     if (!job) { view.innerHTML = '<div class="msg warn">Job not found in your list.</div><a class="btn" href="#/jobs">Back</a>'; return; }
     var y0 = window.scrollY;
     var results = await Promise.all([listPhotos(id), sb.from('job_events').select('*').eq('job_id', id).order('created_at'), sb.from('job_bols').select('*').eq('job_id', id).order('created_at'), sb.from('issues').select('id,issue_type,status,description,created_at').eq('job_id', id).order('created_at', { ascending: false }), itemPhotoUrls(id)]);
