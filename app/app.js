@@ -1,4 +1,4 @@
-var APP_VERSION = '1.26 (Dec 5, 2026)';
+var APP_VERSION = '1.27 (Dec 14, 2026)';
 try { document.addEventListener('DOMContentLoaded', function () { var v = document.getElementById('appver'); if (v) v.textContent = 'App version ' + APP_VERSION; }); var v0 = document.getElementById('appver'); if (v0) v0.textContent = 'App version ' + APP_VERSION; } catch (e) {}
 /* Toymover driver app. Vanilla JS, Supabase Auth + RPC + Storage. Only the public anon/publishable key lives here. */
 (function () {
@@ -551,10 +551,29 @@ try { document.addEventListener('DOMContentLoaded', function () { var v = docume
     };
   }
 
+  // Find one of the signed-in driver's own jobs, including earlier weeks picked in the My jobs week picker
+  // (my_jobs only returns this week onward, so the BOL signing screen said "Job not found" for last week's jobs).
+  async function findMyJob(id) {
+    var jobs = await loadJobs(); var job = jobs.filter(function (j) { return j.id === id; })[0];
+    if (job) return job;
+    var tried = {};
+    async function inWeek(wk) {
+      if (!wk || tried[wk]) return null; tried[wk] = true;
+      var wj = await sb.rpc('my_jobs_for_week', { p_week: wk });
+      return (wj.data || []).filter(function (j) { return j.id === id; })[0] || null;
+    }
+    job = await inWeek(MJ.week);
+    if (job) return job;
+    try { var wr = await sb.rpc('my_job_weeks'); var weeks = wr.data || [];
+      for (var i = 0; i < weeks.length && !job; i++) job = await inWeek(weeks[i].week_start);
+    } catch (e) {}
+    return job || null;
+  }
+
   /* ---------- BOL signing ---------- */
   R.sign = async function (a) {
     var id = a[0], stage = a[1] === 'delivery' ? 'delivery' : 'pickup';
-    var jobs = await loadJobs(); var job = jobs.filter(function (j) { return j.id === id; })[0];
+    var job = await findMyJob(id);
     if (!job) { view.innerHTML = '<div class="msg warn">Job not found.</div>'; return; }
     view.dataset.job = '';
     view.innerHTML = '<p><a href="#/job/' + esc(id) + '">← ' + esc(id) + '</a></p><h1>' + (stage === 'pickup' ? 'Pickup' : 'Delivery') + ' bill of lading</h1>' +
